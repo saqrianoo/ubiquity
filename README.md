@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/ahmedhassan456/ubiquity/main/assets/icon.png" alt="Ubiquity" width="180">
+  <img src="https://raw.githubusercontent.com/saqrianoo/ubiquity/main/assets/icon.png" alt="Ubiquity" width="180">
 </p>
 
 <h1 align="center">Ubiquity</h1>
@@ -1165,7 +1165,7 @@ uv run pytest
 
 - [Documentation](https://ubiquity-docs.vercel.app/)
 - [PyPI](https://pypi.org/project/ubiquity/)
-- [Source](https://github.com/ahmedhassan456/ubiquity)
+- [Source](https://github.com/saqrianoo/ubiquity)
 
 ## License
 
