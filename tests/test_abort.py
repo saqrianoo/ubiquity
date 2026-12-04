@@ -91,11 +91,71 @@ class TestBash:
     ) -> None:
         """Racing the event must not swallow the deadline it races against."""
         ctx = make_ctx(cwd=tmp_path, abort=asyncio.Event())
+        started = time.monotonic()
         output = await BashTool().call(
             BashInput(command="sleep 30", timeout=200), ctx
         )
         assert output.is_error
         assert output.metadata["timed_out"] is True
+        assert time.monotonic() - started < 5
+
+
+FORKING_COMMANDS = [
+    "sleep 30; true",
+    "sleep 30 | cat",
+    "(sleep 30 &); sleep 30",
+]
+"""Commands the shell cannot exec in place, so `sleep` runs as its child.
+
+Killing only the shell leaves these children holding the output pipes, which
+is how an abort or timeout used to wait out the whole command. On Linux, where
+`/bin/sh` is dash, even a plain `sleep 30` behaves this way.
+"""
+
+
+class TestBashChildProcesses:
+    @pytest.mark.parametrize("command", FORKING_COMMANDS)
+    async def test_an_abort_kills_the_whole_command_tree(
+        self, make_ctx, tmp_path: Path, command: str
+    ) -> None:
+        abort = asyncio.Event()
+        ctx = make_ctx(cwd=tmp_path, abort=abort)
+
+        async def cancel() -> None:
+            await asyncio.sleep(0.05)
+            abort.set()
+
+        started = time.monotonic()
+        with pytest.raises(ToolDenied) as raised:
+            await asyncio.gather(
+                BashTool().call(BashInput(command=command, timeout=30_000), ctx),
+                cancel(),
+            )
+        assert raised.value.interrupt
+        assert time.monotonic() - started < 5
+
+    @pytest.mark.parametrize("command", FORKING_COMMANDS)
+    async def test_a_timeout_kills_the_whole_command_tree(
+        self, make_ctx, tmp_path: Path, command: str
+    ) -> None:
+        ctx = make_ctx(cwd=tmp_path, abort=asyncio.Event())
+        started = time.monotonic()
+        output = await BashTool().call(
+            BashInput(command=command, timeout=200), ctx
+        )
+        assert output.metadata["timed_out"] is True
+        assert time.monotonic() - started < 5
+
+    async def test_a_timeout_without_an_abort_kills_the_whole_command_tree(
+        self, make_ctx, tmp_path: Path
+    ) -> None:
+        ctx = make_ctx(cwd=tmp_path)
+        started = time.monotonic()
+        output = await BashTool().call(
+            BashInput(command="sleep 30; true", timeout=200), ctx
+        )
+        assert output.metadata["timed_out"] is True
+        assert time.monotonic() - started < 5
 
 
 class TestTheToolFunnel:

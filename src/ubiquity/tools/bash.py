@@ -15,6 +15,7 @@ import asyncio
 import os
 import re
 import shlex
+import signal
 
 from pydantic import BaseModel, Field
 
@@ -39,14 +40,35 @@ class Aborted(Exception):
     """Raised inside this module when the run's abort event fires."""
 
 
+def _kill_tree(proc: asyncio.subprocess.Process) -> None:
+    """Kill `proc` together with every process it started.
+
+    The shell is spawned as the leader of its own session, so on POSIX its
+    process group holds the whole command tree. Killing only the shell is not
+    enough: shells such as dash fork the command instead of exec-ing it, and
+    any compound command forks everywhere, so the children would survive the
+    shell, keep its output pipes open, and hold the call until they finish.
+    """
+    if hasattr(os, "killpg"):
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+            return
+        except (ProcessLookupError, PermissionError):
+            pass
+    if proc.returncode is None:
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+
+
 async def _terminate(proc: asyncio.subprocess.Process) -> None:
-    """Stop `proc` and reap it, so no orphan outlives the tool call.
+    """Stop `proc` and its children and reap it, so no orphan outlives the call.
 
     `kill` alone leaves a zombie until the event loop happens to reap it, and
     the pipes stay open with it. Waiting is what actually releases both.
     """
-    if proc.returncode is None:
-        proc.kill()
+    _kill_tree(proc)
     await proc.wait()
 
 
@@ -192,6 +214,7 @@ class BashTool(Tool[BashInput]):
             stderr=asyncio.subprocess.PIPE,
             cwd=str(ctx.cwd),
             env={**os.environ, **ctx.options.env},
+            start_new_session=True,
         )
 
         try:
